@@ -5,6 +5,7 @@ import ByteWitch
 import ByteWitchDecoder
 import ByteWitchResult
 import MultiPartialDecode
+import BWGenericData
 import ParseCompanion
 import bitmage.ByteOrder
 import bitmage.fromBytes
@@ -26,8 +27,19 @@ class ASN1BER(private val allowTLVChaining: Boolean = true) : ParseCompanion() {
         override fun decode(data: ByteArray, sourceOffset: Int, inlineDisplay: Boolean): ByteWitchResult {
             val decoder = ASN1BER()
             val result = decoder.decodePossiblyChained(data, sourceOffset)
-            check(decoder.parseOffset >= data.size-1){ "input data not fully consumed" }
-            return result
+
+            // allow trailing data if substantial amount of payload was successfully parsed
+            return if(decoder.parseOffset < data.size) {
+                val remainder = data.fromIndex(decoder.parseOffset)
+                if(remainder.size < data.size * 0.05 && data.size > 50)
+                    MultiPartialDecode(listOf(
+                        Pair(result, null),
+                        Pair(null, BWRangeTaggedData(remainder, sourceOffset+decoder.parseOffset))
+                    ), Pair(sourceOffset, sourceOffset+data.size))
+                else
+                    throw Exception("ASN1: input data not fully consumed")
+            } else
+                result
         }
 
         override fun findDecodableSegments(data: ByteArray): List<Pair<Int, Int>> {
@@ -75,14 +87,14 @@ class ASN1BER(private val allowTLVChaining: Boolean = true) : ParseCompanion() {
 
         override fun confidence(data: ByteArray, sourceOffset: Int): Pair<Double, ByteWitchResult?> {
             try {
-                val decoder = ASN1BER()
-                val result = decoder.decodePossiblyChained(data, sourceOffset)
-                check(decoder.parseOffset >= data.size-1){ "input data not fully consumed" }
+                val result = decode(data, sourceOffset)
 
-                val trivialLengthPenalty = if((result is ASN1Result && result.length <= 1) || (result is ASN1InformalChain && result.elements.size < 3)) -0.3 else 0.0
-                val weirdTypePenalty = if(result is GenericASN1Result) -0.15 else 0.0
+                val asn1part = if(result is MultiPartialDecode) result.parts.first().first!! else result
+
+                val trivialLengthPenalty = if((asn1part is ASN1Result && asn1part.length <= 1) || (asn1part is ASN1InformalChain && asn1part.elements.size < 3)) -0.3 else 0.0
+                val weirdTypePenalty = if(asn1part is GenericASN1Result) -0.15 else 0.0
+
                 val confidence = min(data.size.toDouble() / 16 + trivialLengthPenalty + weirdTypePenalty, 1.0)
-
                 return Pair(confidence, result)
             } catch (e: Exception) {
                 return Pair(0.0, null)
@@ -96,7 +108,8 @@ class ASN1BER(private val allowTLVChaining: Boolean = true) : ParseCompanion() {
 
         val startOffset = sourceOffset + parseOffset
         val containedObjects = mutableListOf<ASN1Result>()
-        while(parseOffset < bytes.size) {
+        // ensure enough data remains for a full TLV
+        while(parseOffset < bytes.size - 3) {
             containedObjects.add(decode(bytes, sourceOffset))
         }
         val endOffset = sourceOffset + parseOffset

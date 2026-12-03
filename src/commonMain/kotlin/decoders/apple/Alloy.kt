@@ -15,6 +15,22 @@ class Alloy : QuickDirtyDecoder() {
             return Alloy().decode(data, sourceOffset)
         }
 
+        override fun confidence(data: ByteArray, sourceOffset: Int): Pair<Double, ByteWitchResult?> {
+            try {
+                val parse = Alloy().decode(data, sourceOffset)
+
+                // Ack and other small messages can produce false positives
+                // 0.5 confidence decodes them when stand-alone, but not when nested
+                return if(data.size > 16)
+                    Pair(1.0, parse)
+                else
+                    Pair(0.5, parse)
+
+            } catch (e: Exception) {
+                return Pair(0.0, null)
+            }
+        }
+
         // message types from jump table in IDSSocketPairMessage::messageWithCommand:data:
         val typeMap = mapOf(
             0x00 to "DataMessage",                // superclass: SocketPairMessage

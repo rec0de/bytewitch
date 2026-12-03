@@ -1,5 +1,6 @@
 package decoders.apple
 
+import BWGenericData
 import Date
 import ParseCompanion
 import bitmage.ByteOrder
@@ -34,8 +35,10 @@ object NotarizedTicket: ByteWitchDecoder, ParseCompanion() {
         val signature = readBytes(bytes, 72)
 
         val derResult = ASN1BER.decode(derPayload, sourceOffset + 16, inlineDisplay = true)
-        val derSignature = ASN1BER.decode(signature, sourceOffset + signatureOffset, inlineDisplay = true)
-        return NotarizedTicketResult(version, derLen.toInt(), contentLen.toInt(), derResult, contentPayload, derSignature, sourceByteRange = Pair(sourceOffset, sourceOffset+parseOffset))
+
+        val signatureResult = BWGenericData(signature, Pair(sourceOffset+signatureOffset, sourceOffset+parseOffset))
+
+        return NotarizedTicketResult(version, derLen.toInt(), contentLen.toInt(), derResult, contentPayload, signatureResult, sourceByteRange = Pair(sourceOffset, sourceOffset+parseOffset))
     }
 
     private fun decodeContent(bytes: ByteArray, sourceOffset: Int): NTContentBlock {

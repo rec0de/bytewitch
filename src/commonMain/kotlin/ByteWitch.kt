@@ -171,7 +171,7 @@ object ByteWitch {
                     result
                 }.filter { it.second.first > 0.45 }
             }
-            Logger.tag("Performance", "got ${possibleDecoders.size} plausible decoders in $elapsed")
+            Logger.tag("Performance", "got ${possibleDecoders.size} plausible decoders (${possibleDecoders.joinToString(", ") { it.first.name }}) in $elapsed")
 
             val successfulDecodes: List<Pair<String, ByteWitchResult>>
             elapsed = measureTime {
