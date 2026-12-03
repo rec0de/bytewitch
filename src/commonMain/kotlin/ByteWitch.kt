@@ -25,7 +25,8 @@ object ByteWitch {
         ProtobufParser, ASN1BER, Sec1Ec, TLS12, LengthPrefixDecoder, TLV8, TLV16, TLV816, IEEE754, MSZIP, Bech32,
         DMAP, NotarizedTicket, AppleAuth, HTTP2, Argo, WebSocket,
         AlloyControl, Alloy,
-        GenericTLV, EdDSA, ECCurves, Randomness, HeuristicSignatureDetector,
+        GenericTLV, EdDSA, ECCurves, MLDSA,
+        Randomness, HeuristicSignatureDetector,
         /* PGP, ModernPGP */
     )
 

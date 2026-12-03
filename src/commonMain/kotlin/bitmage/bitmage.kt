@@ -1,5 +1,6 @@
 package bitmage
 
+import kotlin.math.log2
 import kotlin.math.pow
 
 enum class ByteOrder {
@@ -179,6 +180,19 @@ fun ByteArray.readShortAtOffset(offset: Int, byteOrder: ByteOrder): Int {
 
 fun ByteArray.readIntAtOffset(offset: Int, byteOrder: ByteOrder): Int {
     return Int.fromBytes(this.sliceArray(offset until offset+4), byteOrder)
+}
+
+fun ByteArray.nibbleEntropy(): Double {
+    val nibbleCounts = IntArray(16){ 0 }
+    this.forEach { byte ->
+        val lowerNibble = (byte.toUByte().toInt() and 0x0F)
+        val upperNibble = (byte.toUByte().toInt() and 0xF0) ushr 4
+        nibbleCounts[lowerNibble] += 1
+        nibbleCounts[upperNibble] += 1
+    }
+
+    val entropyNibbles = nibbleCounts.map { it.toDouble() / (this.size*2) }.filter { it > 0 }.sumOf { - it * log2(it) }
+    return entropyNibbles
 }
 
 fun String.fromHex(): ByteArray {

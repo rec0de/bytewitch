@@ -4,6 +4,7 @@ import ByteWitchDecoder
 import ByteWitchResult
 import bitmage.fromIndex
 import bitmage.hex
+import bitmage.nibbleEntropy
 import bitmage.untilIndex
 import com.ionspin.kotlin.bignum.integer.BigInteger
 import com.ionspin.kotlin.bignum.integer.Sign
@@ -164,17 +165,7 @@ object ECCurves : ByteWitchDecoder {
 
     override fun decode(data: ByteArray, sourceOffset: Int, inlineDisplay: Boolean): ByteWitchResult {
         // check that payload is plausibly high-entropy
-        val nibbleCounts = IntArray(16){ 0 }
-        data.forEach { byte ->
-            val lowerNibble = (byte.toUByte().toInt() and 0x0F)
-            val upperNibble = (byte.toUByte().toInt() and 0xF0) ushr 4
-            nibbleCounts[lowerNibble] += 1
-            nibbleCounts[upperNibble] += 1
-        }
-
-        // we'll assume uniform distribution of bytes, which means byte counts should be approximately normally distributed
-        val entropyNibbles = nibbleCounts.map { it.toDouble() / (data.size*2) }.filter { it > 0 }.sumOf { - it * log2(it) }
-
+        val entropyNibbles = data.nibbleEntropy()
         check(entropyNibbles > 3.7) { "unreasonably low entropy for an EC point" }
 
         // little endian format seems to be more prevalent, let's default to that
