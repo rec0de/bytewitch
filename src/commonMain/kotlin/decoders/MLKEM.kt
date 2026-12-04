@@ -1,16 +1,16 @@
 package decoders
 
 import BWAnnotatedData
-import BWGenericData
 import BWGenericSequence
 import BWString
 import ByteWitchDecoder
 import ByteWitchResult
 import ParseCompanion
 import bitmage.BitString
-import bitmage.nibbleEntropy
 import bitmage.untilIndex
-import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 object MLKEM: ByteWitchDecoder, ParseCompanion() {
     override val name = "ML-KEM"
@@ -19,7 +19,7 @@ object MLKEM: ByteWitchDecoder, ParseCompanion() {
         ENCAP_KEY, CIPHERTEXT
     }
 
-    private data class Params(val k: Int, val q: Int)
+    private data class Params(val k: Int, val q: Int, val du: Int)
 
     private val characteristicSizes = mapOf<Int, Set<Pair<String, Type>>>(
         800 to setOf(Pair("ML-KEM-512", Type.ENCAP_KEY)),
@@ -30,9 +30,9 @@ object MLKEM: ByteWitchDecoder, ParseCompanion() {
     )
 
     private val params = mapOf<String, Params>(
-        "ML-KEM-512" to Params(q = 3329, k = 2),
-        "ML-KEM-768" to Params(q = 3329, k = 3),
-        "ML-KEM-1024" to Params(q = 3329, k = 4),
+        "ML-KEM-512" to Params(q = 3329, k = 2, du = 10),
+        "ML-KEM-768" to Params(q = 3329, k = 3, du = 10),
+        "ML-KEM-1024" to Params(q = 3329, k = 4, du = 11),
     )
 
     override fun decode(data: ByteArray, sourceOffset: Int, inlineDisplay: Boolean): ByteWitchResult {
@@ -53,31 +53,75 @@ object MLKEM: ByteWitchDecoder, ParseCompanion() {
     }
 
     private fun decodeEncapKey(data: ByteArray, sourceOffset: Int, name: String, par: Params): ByteWitchResult? {
-        /*
-        we'll do something with this later
         val tBits = (256 * par.k * 12)
-        val tBytes = ceil(tBits.toDouble() / 8).toInt()
+        val tBytes = tBits / 8
         val t = data.untilIndex(tBytes)
 
-        val bits = BitString(BitString.BitFragment(t, tBits))
-        val coefficients = bits.splitIntoIntegerChunks(12)
-        Logger.tag("ML-KEM", coefficients.joinToString(", "))*/
+        // ...annoying bit packing
+        // 0xabcdef -> 0xdab, 0xefc
+        (0 until tBytes / 3).forEach { i ->
+            val firstCoefficient = t[i*3].toInt() or ((t[i*3+1].toInt() and 0x0f) shl 8)
+            val secondCoefficient =  (t[i*3+2].toInt() shl 4) or (t[i*3+1].toInt() shr 4)
+            if(firstCoefficient < par.q && secondCoefficient < par.q)
+                return null
+        }
 
         return BWGenericSequence(listOf(
-            BWString("Possible $name encapsulation key", Pair(-1, -1)),
+            BWString("$name encapsulation key", Pair(-1, -1)),
             // use BWAnnotatedData to avoid nested decoding
             BWAnnotatedData("", data, Pair(sourceOffset, sourceOffset+data.size))
         ), Pair(sourceOffset, sourceOffset+data.size))
     }
 
     private fun decodeCiphertext(data: ByteArray, sourceOffset: Int, name: String, par: Params): ByteWitchResult? {
+        // get k polynomials u
+        val u = data.untilIndex((256 * par.k * par.du) / 8)
+        val coefficients = BitString(u).chunks(par.du)
 
-        // TODO: actually do sth here lol
+        val scale = binSizeScalingFactor(par)
+        val threshold = (par.q shr par.du)
+        val biasedCoefficients = coefficients.count { isBiasedBin(it.toInt(), scale, threshold) }
+        val numBiasedBins = par.q % (1 shl par.du)
+        val baseBinSize = par.q / (1 shl par.du)
+
+        // number of biased coefficients follows a binomial distribution
+        val pBiasedIfKem = ((numBiasedBins.toDouble() * (baseBinSize + 1)) / par.q)
+        val mean = pBiasedIfKem * par.k * 256
+        val standardDeviation = sqrt(par.k * 256 * pBiasedIfKem * (1-pBiasedIfKem))
+
+        Logger.tag("ML-KEM", "$numBiasedBins biased bins, expecting $mean if ML-KEM")
+        Logger.tag("ML-KEM", "biased coefficients: $biasedCoefficients")
+
+        // we'll approximate using the normal approximation (ok since we expect at least 150 hits per class >>5)
+        // estimate probability of <= x biased coefficients given proper ciphertext
+        val z = ((biasedCoefficients+0.5) - mean) / standardDeviation
+
+        // if the observed number of biased coefficients is observed in less than 2.5% of cases (0.1% for ML-KEM-1024), we abort parsing here (probably not ML-KEM)
+        if((name != "ML-KEM-1024" && z <= -2.33) || (z <= -3.1))
+            throw Exception("ML-KEM: too few coefficients in biased bins ($biasedCoefficients, expected $mean, z = $z)")
 
         return BWGenericSequence(listOf(
             BWString("Possible $name ciphertext", Pair(-1, -1)),
             // use BWAnnotatedData to avoid nested decoding
             BWAnnotatedData("", data, Pair(sourceOffset, sourceOffset+data.size))
         ), Pair(sourceOffset, sourceOffset+data.size))
+    }
+
+    private fun binSizeScalingFactor(par: Params): Double {
+        // the standard says not to use floating point but that can't stop me bc i can't read
+        return par.q / (1 shl (par.du + 1)).toDouble()
+    }
+
+    private fun isBiasedBin(y: Int, scale: Double, threshold: Int): Boolean {
+        // ok, so:
+        // the compression in ML-KEM maps coefficients in Zq (~12bit) to 10 or 11 bits
+        // coefficients are uniform in Zq, and multiple of them (necessarily) get mapped to the same 10 bit bin
+        // due to integer rounding this that, some bins receive more coefficients (those bins that are larger after rounding)
+        // we want to check which coefficients we encounter belong to such larger bins
+        val upperEnd = floor((2 * y + 1) * scale)
+        val lowerEnd = floor((2 * y - 1) * scale)
+
+        val binSize = (upperEnd - lowerEnd)
+        return binSize > threshold
     }
 }

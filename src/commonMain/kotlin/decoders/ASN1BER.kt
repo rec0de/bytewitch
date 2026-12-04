@@ -8,6 +8,7 @@ import MultiPartialDecode
 import BWGenericData
 import ParseCompanion
 import bitmage.ByteOrder
+import bitmage.decodeAsUTF16BE
 import bitmage.fromBytes
 import bitmage.fromHex
 import bitmage.fromIndex
@@ -16,6 +17,7 @@ import bitmage.indicesOfAllSubsequences
 import bwvalue
 import dateFromUTCString
 import htmlEscape
+import looksLikeUtf16String
 import looksLikeUtf8String
 import kotlin.math.min
 
@@ -190,9 +192,13 @@ class ASN1BER(private val allowTLVChaining: Boolean = true) : ParseCompanion() {
                     ASN1Sequence(tag, len, elements, byteRange)
                 }
                 // Strings
-                12, in 18..22, in 25..30 -> {
-                    check(len < 4 || looksLikeUtf8String(payload, false) > 0.5) { "ASN.1 string with implausible content: ${payload.hex()}" }
+                12, in 18..22, in 25..19 -> {
+                    check(len < 4 || looksLikeUtf8String(payload, false) > 0.5) { "ASN.1 string $tag with implausible content: ${payload.hex()}" }
                     ASN1String(tag, len, payload.decodeToString(), byteRange)
+                }
+                30 -> {
+                    check(len < 4 || looksLikeUtf16String(payload.decodeAsUTF16BE(), false) > 0.5) { "ASN.1 string $tag with implausible content: ${payload.hex()}" }
+                    ASN1String(tag, len, payload.decodeAsUTF16BE(), byteRange)
                 }
                 // Time
                 23 -> {

@@ -119,6 +119,13 @@ fun Int.toBytes(byteOrder: ByteOrder): ByteArray {
 }
 fun UInt.toBytes(byteOrder: ByteOrder) = this.toInt().toBytes(byteOrder)
 
+fun Byte.reverseBits(): Byte {
+    val nibblesSwapped = ((this.toInt() and 0xf0) shr 4) or ((this.toInt() and 0x0f) shl 4)
+    val twobitSwapped = ((nibblesSwapped and 0xcc) shr 2) or ((nibblesSwapped and 0x33) shl 2)
+    val bitSwapped = ((twobitSwapped and 0xaa) shr 1) or ((twobitSwapped and 0x55) shl 1)
+    return bitSwapped.toByte()
+}
+
 // Floats
 
 fun Float.Companion.fromBytes(bytes: ByteArray, byteOrder: ByteOrder): Float {
