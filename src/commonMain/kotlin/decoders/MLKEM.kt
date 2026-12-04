@@ -96,12 +96,12 @@ object MLKEM: ByteWitchDecoder, ParseCompanion() {
         // estimate probability of <= x biased coefficients given proper ciphertext
         val z = ((biasedCoefficients+0.5) - mean) / standardDeviation
 
-        // if the observed number of biased coefficients is observed in less than 2.5% of cases (0.1% for ML-KEM-1024), we abort parsing here (probably not ML-KEM)
-        if((name != "ML-KEM-1024" && z <= -2.33) || (z <= -3.1))
+        // if the observed number of biased coefficients is observed in less than 2.5% of cases (much less for ML-KEM-1024, which is more distinctive), we abort parsing here (probably not ML-KEM)
+        if((name != "ML-KEM-1024" && z <= -1.96) || (z <= -4.0))
             throw Exception("ML-KEM: too few coefficients in biased bins ($biasedCoefficients, expected $mean, z = $z)")
 
         return BWGenericSequence(listOf(
-            BWString("Possible $name ciphertext", Pair(-1, -1)),
+            BWString("$name ciphertext", Pair(-1, -1)),
             // use BWAnnotatedData to avoid nested decoding
             BWAnnotatedData("", data, Pair(sourceOffset, sourceOffset+data.size))
         ), Pair(sourceOffset, sourceOffset+data.size))
