@@ -7,6 +7,7 @@ import ByteWitchDecoder
 import ByteWitchResult
 import ParseCompanion
 import bitmage.BitString
+import bitmage.fromIndex
 import bitmage.untilIndex
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -100,10 +101,28 @@ object MLKEM: ByteWitchDecoder, ParseCompanion() {
         if((name != "ML-KEM-1024" && z <= -1.96) || (z <= -4.0))
             throw Exception("ML-KEM: too few coefficients in biased bins ($biasedCoefficients, expected $mean, z = $z)")
 
+        val c2Start = (256 * par.k * par.du) / 8
+
+        val c1fragments = mutableListOf<ByteWitchResult>(BWString("c1", Pair(-1, -1)))
+        val bytesPerPolynomial = (par.du * 256) / 8
+
+        (0 until par.k).forEach { i ->
+            c1fragments.add(BWAnnotatedData("", data.sliceArray(i * bytesPerPolynomial until (i+1)*bytesPerPolynomial), Pair(sourceOffset+i*bytesPerPolynomial, sourceOffset+(i+1)*bytesPerPolynomial)))
+        }
+
+        val c1 = BWGenericSequence(c1fragments, Pair(sourceOffset, sourceOffset+c2Start))
+
+
+        val c2 = BWGenericSequence(listOf(
+            BWString("c2", Pair(-1, -1)),
+            BWAnnotatedData("", data.fromIndex(c2Start), Pair(sourceOffset + c2Start, sourceOffset+data.size))
+        ), Pair(sourceOffset+c2Start, sourceOffset+data.size))
+
+
         return BWGenericSequence(listOf(
             BWString("$name ciphertext", Pair(-1, -1)),
-            // use BWAnnotatedData to avoid nested decoding
-            BWAnnotatedData("", data, Pair(sourceOffset, sourceOffset+data.size))
+            c1,
+            c2
         ), Pair(sourceOffset, sourceOffset+data.size))
     }
 
